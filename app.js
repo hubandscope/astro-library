@@ -225,7 +225,7 @@ const picObserver = 'IntersectionObserver' in window ? new IntersectionObserver(
 async function fillPic(el) {
   const a = el.closest('.card'), o = BY.get(slug(a.dataset.id)), recId = a.dataset.rec;
   const rec = recId ? IMGS.find(r => r.id === recId) : coverOf(o.id);
-  const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+  const img = new Image(); img.alt = ''; img.decoding = 'async';
   if (rec) { img.src = await thumbURL(rec); el.replaceChildren(img); return; }
   if (!store.get('refs', true)) return;
   img.onload = () => { el.replaceChildren(img); el.insertAdjacentHTML('beforeend', '<span class="ref">reference</span>'); };
