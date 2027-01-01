@@ -19,6 +19,7 @@
   <p id="stats">Loading catalogues</p>
   <div class="tools">
     <button id="btnMine" type="button">My images</button>
+    <button id="btnRefs" type="button">Show reference images: Yes</button>
     <button id="btnBackup" type="button">Back up</button>
     <label class="btn" for="fRestore">Restore<input id="fRestore" type="file" accept=".json,application/json" hidden></label>
     <button id="btnRed" type="button" aria-pressed="false">Red light</button>
@@ -55,13 +56,7 @@
       </select>
     </label>
   </div>
-  <div class="sub">
-    <p id="count"></p>
-    <div class="yn" id="refs" role="group" aria-labelledby="refsLabel">
-      <span id="refsLabel">Show reference images</span>
-      <span class="seg"><button type="button" data-refs="yes">Yes</button><button type="button" data-refs="no">No</button></span>
-    </div>
-  </div>
+  <p id="count"></p>
   <ul id="grid"></ul>
   <p class="more"><button id="btnMore" type="button" hidden>Show more</button></p>
 </main>
