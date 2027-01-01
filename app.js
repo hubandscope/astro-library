@@ -211,6 +211,8 @@ function filterList() {
     const last = o => (byObj.get(o.id) || []).reduce((m, r) => Math.max(m, r.added), 0);
     L.sort((a, b) => last(b) - last(a) || num(a) - num(b));
   } else if (cat !== 'all') L.sort((a, b) => num(a) - num(b));
+  // Captured objects first, then the ones still to capture, each in the chosen order. A search keeps its best match on top.
+  if (!q) L.sort((a, b) => byObj.has(b.id) - byObj.has(a.id));
   return L;
 }
 
