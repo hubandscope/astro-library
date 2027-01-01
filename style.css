@@ -46,7 +46,12 @@ main,#mine{padding:12px 16px 24px;max-width:1500px;margin:0 auto}
 .bar{display:grid;grid-template-columns:2fr repeat(5,minmax(0,1fr));gap:8px 10px}
 @media(max-width:1000px){.bar{grid-template-columns:repeat(3,minmax(0,1fr))}.bar .grow{grid-column:1/-1}}
 @media(max-width:560px){.bar{grid-template-columns:repeat(2,minmax(0,1fr))}}
-#count{color:var(--mute);font-size:14px;margin:12px 0 8px}
+.sub{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:12px 0}
+#count{color:var(--mute);font-size:14px;margin:0}
+.yn{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute)}
+.seg{display:inline-flex}
+.seg button{min-width:56px;font-size:14px;border-radius:10px 0 0 10px}
+.seg button+button{border-radius:0 10px 10px 0;border-left:0}
 
 #grid,.grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 @media(max-width:420px){#grid,.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
@@ -55,6 +60,10 @@ main,#mine{padding:12px 16px 24px;max-width:1500px;margin:0 auto}
 .card .pic{aspect-ratio:1;background:#05070f;display:grid;place-items:center;position:relative;overflow:hidden}
 .card .pic img{width:100%;height:100%;object-fit:cover;display:block}
 .card .pic .ph{font:700 22px "Space Grotesk",sans-serif;color:var(--line)}
+/* Reference images off: objects without one of your own images read as gaps. */
+#grid.norefs .card.gap{background:none;border-style:dashed}
+#grid.norefs .card.gap .pic{background:none}
+#grid.norefs .card.gap .ph{font:400 14px Inter,system-ui,sans-serif;color:var(--mute)}
 .card .ref{position:absolute;left:6px;bottom:6px;font-size:11px;background:#000a;color:#ccd;padding:1px 6px;border-radius:6px}
 .card .mine{position:absolute;right:6px;top:6px;background:var(--good);color:#000;font-weight:700;font-size:12px;padding:2px 8px;border-radius:10px}
 .card .txt{padding:8px 10px 10px;display:grid;gap:1px}
