@@ -176,7 +176,7 @@ const refsOn = () => store.get('refs', true);
 function renderRefs() {
   const on = refsOn();
   $('grid').classList.toggle('norefs', !on);
-  for (const b of $('refs').querySelectorAll('button')) b.setAttribute('aria-pressed', (b.dataset.refs === 'yes') === on);
+  $('btnRefs').textContent = `Show reference images: ${on ? 'Yes' : 'No'}`;
 }
 
 function renderCats() {
@@ -448,7 +448,7 @@ async function storageNote() {
 }
 
 // ---------- routing ----------
-function show(view) { for (const v of ['browse', 'mine', 'detail']) $(v).hidden = v !== view; $('cats').hidden = view !== 'browse'; }
+function show(view) { for (const v of ['browse', 'mine', 'detail']) $(v).hidden = v !== view; $('cats').hidden = $('btnRefs').hidden = view !== 'browse'; }
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   renderCats();
@@ -462,7 +462,7 @@ function refresh() { const h = location.hash.slice(1); if (h === 'mine') renderM
 let st;
 $('fSearch').addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => renderGrid(true), 150); });
 for (const id of ['fType', 'fConst', 'fShow', 'fUK', 'fSort']) $(id).addEventListener('change', () => { store.set(id, $(id).value); renderGrid(true); });
-$('refs').addEventListener('click', e => { const b = e.target.closest('button[data-refs]'); if (!b) return; store.set('refs', b.dataset.refs === 'yes'); renderGrid(false); });
+$('btnRefs').addEventListener('click', () => { store.set('refs', !refsOn()); renderGrid(false); });
 $('cats').addEventListener('click', e => { const b = e.target.closest('button[data-cat]'); if (!b) return; cat = b.dataset.cat; store.set('cat', cat); $('fSearch').value = ''; renderCats(); renderGrid(true); });
 $('btnMore').addEventListener('click', () => { shown += PAGE; renderGrid(false); });
 $('btnMine').addEventListener('click', () => location.hash = 'mine');
