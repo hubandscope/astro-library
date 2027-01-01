@@ -171,6 +171,14 @@ function buildFilters() {
 }
 
 // ---------- browse ----------
+// Reference images on the main screen: yes, or no to see only your own images and the gaps.
+const refsOn = () => store.get('refs', true);
+function renderRefs() {
+  const on = refsOn();
+  $('grid').classList.toggle('norefs', !on);
+  for (const b of $('refs').querySelectorAll('button')) b.setAttribute('aria-pressed', (b.dataset.refs === 'yes') === on);
+}
+
 function renderCats() {
   const imaged = new Set(byObj.keys());
   $('cats').innerHTML = CATS.map(([k, label]) => {
@@ -210,8 +218,9 @@ function cardHTML(o, rec) {
   const mine = byObj.get(o.id)?.length || 0;
   const label = (cat !== 'all' && !rec && o.all.find(d => CATS.find(x => x[0] === cat)[2].test(d))) || o.id;
   const other = o.all.filter(d => d !== label).slice(0, 2).join(' · ');
-  return `<li><a class="card" href="#${esc(slug(o.id))}" data-id="${esc(o.id)}">
-    <div class="pic" data-ref="${mine || rec ? '' : '1'}">${mine || rec ? '' : `<span class="ph">${esc(label)}</span>`}</div>
+  const gap = !mine && !rec;
+  return `<li><a class="card${gap ? ' gap' : ''}" href="#${esc(slug(o.id))}" data-id="${esc(o.id)}">
+    <div class="pic" data-ref="${gap ? '1' : ''}">${gap ? `<span class="ph">${refsOn() ? esc(label) : 'Not imaged yet'}</span>` : ''}</div>
     ${mine ? `<span class="mine">${mine} ✓</span>` : ''}
     <div class="txt"><span class="cid">${esc(label)}</span>
     <span class="cname">${esc(rec ? rec.title || (o.n || [])[0] || other : (o.n || [])[0] || other || '\u00a0')}</span>
@@ -227,7 +236,7 @@ async function fillPic(el) {
   const rec = recId ? IMGS.find(r => r.id === recId) : coverOf(o.id);
   const img = new Image(); img.alt = ''; img.decoding = 'async';
   if (rec) { img.src = await thumbURL(rec); el.replaceChildren(img); return; }
-  if (!store.get('refs', true)) return;
+  if (!refsOn()) return;
   img.onload = () => { el.replaceChildren(img); el.insertAdjacentHTML('beforeend', '<span class="ref">reference</span>'); };
   img.src = refURL(o, 240);
 }
@@ -239,7 +248,9 @@ function renderGrid(reset) {
   if (reset) { shown = PAGE; list = filterList(); }
   const q = $('fSearch').value.trim();
   const catName = CATS.find(x => x[0] === cat)[1];
-  $('count').textContent = `${list.length.toLocaleString('en-GB')} object${list.length === 1 ? '' : 's'}${q ? (list.length === 1 ? ' matches' : ' match') + ' “' + q + '” across all catalogues' : cat === 'all' ? '' : ' in ' + catName}`;
+  const done = list.filter(o => byObj.has(o.id)).length;
+  renderRefs();
+  $('count').textContent = `${list.length.toLocaleString('en-GB')} object${list.length === 1 ? '' : 's'}${q ? (list.length === 1 ? ' matches' : ' match') + ' “' + q + '” across all catalogues' : cat === 'all' ? '' : ' in ' + catName}${refsOn() ? '' : ` · ${done.toLocaleString('en-GB')} imaged, ${(list.length - done).toLocaleString('en-GB')} not yet`}`;
   $('grid').innerHTML = list.slice(0, shown).map(o => cardHTML(o)).join('');
   observePics($('grid'));
   $('btnMore').hidden = shown >= list.length;
@@ -288,7 +299,7 @@ async function renderDetail(o) {
   const img = new Image(); img.alt = `${o.id} ${cover ? 'your image' : 'reference image'}`;
   if (cover) {
     const b = await fullBlob(cover.id); if (b) { img.src = URL.createObjectURL(b); hero.replaceChildren(img); hero.insertAdjacentHTML('beforeend', `<span class="cap">Your image${cover.date ? ', ' + esc(fmtDate(cover.date)) : ''}</span>`); img.onclick = () => openViewer(imgs, 0); }
-  } else if (store.get('refs', true)) {
+  } else {
     img.onload = () => { hero.replaceChildren(img); hero.insertAdjacentHTML('beforeend', '<span class="cap">Reference: DSS2 colour survey</span>'); };
     img.src = refURL(o, 800);
   }
@@ -451,6 +462,7 @@ function refresh() { const h = location.hash.slice(1); if (h === 'mine') renderM
 let st;
 $('fSearch').addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => renderGrid(true), 150); });
 for (const id of ['fType', 'fConst', 'fShow', 'fUK', 'fSort']) $(id).addEventListener('change', () => { store.set(id, $(id).value); renderGrid(true); });
+$('refs').addEventListener('click', e => { const b = e.target.closest('button[data-refs]'); if (!b) return; store.set('refs', b.dataset.refs === 'yes'); renderGrid(false); });
 $('cats').addEventListener('click', e => { const b = e.target.closest('button[data-cat]'); if (!b) return; cat = b.dataset.cat; store.set('cat', cat); $('fSearch').value = ''; renderCats(); renderGrid(true); });
 $('btnMore').addEventListener('click', () => { shown += PAGE; renderGrid(false); });
 $('btnMine').addEventListener('click', () => location.hash = 'mine');

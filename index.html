@@ -55,7 +55,13 @@
       </select>
     </label>
   </div>
-  <p id="count"></p>
+  <div class="sub">
+    <p id="count"></p>
+    <div class="yn" id="refs" role="group" aria-labelledby="refsLabel">
+      <span id="refsLabel">Show reference images</span>
+      <span class="seg"><button type="button" data-refs="yes">Yes</button><button type="button" data-refs="no">No</button></span>
+    </div>
+  </div>
   <ul id="grid"></ul>
   <p class="more"><button id="btnMore" type="button" hidden>Show more</button></p>
 </main>
