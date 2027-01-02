@@ -24,6 +24,7 @@
     <label class="btn" for="fRestore">Restore<input id="fRestore" type="file" accept=".json,application/json" hidden></label>
     <button id="btnRed" type="button" aria-pressed="false">Red light</button>
   </div>
+  <section id="tonight" aria-label="Tonight's sky" hidden></section>
 </header>
 
 <nav id="cats" aria-label="Catalogues"></nav>
@@ -89,7 +90,7 @@
   </form>
 </div>
 
-<footer><span><a href="https://www.darksites.co.uk/">Dark Sites</a> · Catalogue data from Stellarium's deep-sky catalogue. Reference pictures: DSS2 colour via CDS hips2fits. Your images stay on this device.</span> <span id="storage"></span></footer>
+<footer><span><a href="https://www.darksites.co.uk/">Dark Sites</a> · Catalogue data from Stellarium's deep-sky catalogue. Reference pictures: DSS2 colour via CDS hips2fits. Forecast: <a href="https://open-meteo.com/">Open-Meteo</a>. Your images stay on this device.</span> <span id="storage"></span></footer>
 
 <script src="app.js"></script>
 </body>

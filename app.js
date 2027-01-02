@@ -162,6 +162,8 @@ async function load() {
   buildFilters();
   try { navigator.storage?.persist?.(); } catch {}
   route();
+  loadTonight();
+  setInterval(() => { if (!document.hidden) loadTonight(); }, 30 * 60e3);
 }
 
 function buildFilters() {
@@ -190,6 +192,7 @@ function renderCats() {
   const n = IMGS.length, o = byObj.size;
   $('stats').textContent = `${OBJ.length.toLocaleString('en-GB')} objects across ${CATS.length - 1} catalogues · ${n} image${n === 1 ? '' : 's'} of ${o} object${o === 1 ? '' : 's'} in your library`;
   storageNote();
+  renderTonight();   // saving an image takes it off tonight's list
 }
 
 function filterList() {
@@ -447,6 +450,180 @@ function alertBox(text) { $('dTitle').textContent = text; $('dBody').innerHTML =
 
 async function storageNote() {
   try { const e = await navigator.storage.estimate(); $('storage').textContent = `Using ${(e.usage / 1048576).toFixed(0)} MB of about ${(e.quota / 1073741824).toFixed(0)} GB available`; } catch {}
+}
+
+// ---------- tonight: sky, weather and targets ----------
+const HOUR = 3600e3, DAY = 864e5, RAD = Math.PI / 180;
+const sin = d => Math.sin(d * RAD), cos = d => Math.cos(d * RAD);
+const DEFAULT_PLACE = { name: 'Birmingham', lat: 52.48, lon: -1.9 };
+const place = () => store.get('place', DEFAULT_PLACE);
+const daysJ2000 = t => t / DAY - 10957.5;
+const toEq = (lam, beta, d) => {
+  const e = 23.439 - 0.00000036 * d;
+  return { lam, ra: Math.atan2(sin(lam) * cos(e) - Math.tan(beta * RAD) * sin(e), cos(lam)) / RAD,
+    de: Math.asin(sin(beta) * cos(e) + cos(beta) * sin(e) * sin(lam)) / RAD };
+};
+// Low-precision sun and moon (Astronomical Almanac); good to a fraction of a degree.
+function sunPos(t) {
+  const d = daysJ2000(t), g = 357.529 + 0.98560028 * d;
+  return toEq(280.459 + 0.98564736 * d + 1.915 * sin(g) + 0.02 * sin(2 * g), 0, d);
+}
+function moonPos(t) {
+  const d = daysJ2000(t), T = d / 36525;
+  const lam = 218.32 + 481267.881 * T + 6.29 * sin(135 + 477198.87 * T) - 1.27 * sin(259.3 - 413335.36 * T)
+    + 0.66 * sin(235.7 + 890534.22 * T) + 0.21 * sin(269.9 + 954397.74 * T) - 0.19 * sin(357.5 + 35999.05 * T) - 0.11 * sin(186.5 + 966404.03 * T);
+  const beta = 5.13 * sin(93.3 + 483202.02 * T) + 0.28 * sin(228.2 + 960400.89 * T) - 0.28 * sin(318.3 + 6003.15 * T) - 0.17 * sin(217.6 - 407332.21 * T);
+  return toEq(lam, beta, d);
+}
+const altAt = (p, t, at) => Math.asin(sin(at.lat) * sin(p.de) + cos(at.lat) * cos(p.de) * cos(280.46061837 + 360.98564736629 * daysJ2000(t) + at.lon - p.ra)) / RAD;
+const sepDeg = (a, b) => Math.acos(Math.min(1, Math.max(-1, sin(a.de) * sin(b.de) + cos(a.de) * cos(b.de) * cos(a.ra - b.ra)))) / RAD;
+
+// The dark hours of the current night, or of the coming one once this one is over. Falls back to lighter twilight in summer.
+function darkHours(at, now) {
+  const noon = (12 - at.lon / 15) * HOUR, k = Math.floor((now - noon) / DAY);
+  for (const n of [k, k + 1]) {
+    const from = n * DAY + noon, alts = [];
+    for (let t = from; t <= from + DAY; t += 5 * 60e3) alts.push([t, altAt(sunPos(t), t, at)]);
+    for (const [limit, label] of [[-18, 'Dark'], [-12, 'Nautical dark'], [-6, 'Twilight']]) {
+      const d = alts.filter(x => x[1] < limit);
+      if (d.length < 12) continue;
+      if (d[d.length - 1][0] - now < HOUR) break;
+      return { start: d[0][0], end: d[d.length - 1][0], from: Math.max(now, d[0][0]), label, midnight: from + DAY / 2 };
+    }
+  }
+  return null;
+}
+
+function moonTonight(at, night) {
+  const up = t => { const a = altAt(moonPos(t), t, at); return a - 0.95 * cos(a) > -0.8; };
+  const mid = (night.from + night.end) / 2, lit = (1 - cos(moonPos(mid).lam - sunPos(mid).lam)) / 2;
+  let rises = 0, sets = 0;
+  for (let t = night.from; t < night.end; t += 5 * 60e3) {
+    if (!up(t) && up(t + 5 * 60e3)) rises = rises || t; else if (up(t) && !up(t + 5 * 60e3)) sets = sets || t;
+  }
+  return { lit, rises, sets, up: up(night.from) };
+}
+
+const FORECAST_KEYS = ['cloud_cover', 'temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'precipitation_probability', 'wind_speed_250hPa'];
+async function getForecast(at) {
+  const key = `${at.lat},${at.lon}`, old = store.get('forecast', null);
+  if (old && old.key === key && Date.now() - old.at < 30 * 60e3) return old;
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${at.lat}&longitude=${at.lon}&hourly=${FORECAST_KEYS.join()}&wind_speed_unit=mph&timeformat=unixtime&timezone=auto&past_days=1&forecast_days=3`);
+    if (!r.ok) throw new Error('Forecast ' + r.status);
+    const j = await r.json(), f = { key, at: Date.now(), tz: j.timezone, h: j.hourly };
+    store.set('forecast', f); return f;
+  } catch (e) {
+    console.warn(e);
+    return old && old.key === key && Date.now() - old.at < 6 * HOUR ? old : null;
+  }
+}
+
+// Weather over the dark hours still to come, with the longest run of mostly clear hours.
+function nightWeather(f, night) {
+  if (!f) return null;
+  const rows = f.h.time.map((t, i) => ({ t: t * 1000, ...Object.fromEntries(FORECAST_KEYS.map(k => [k, f.h[k]?.[i]])) }))
+    .filter(r => r.t > night.from - HOUR && r.t < night.end && r.cloud_cover != null);
+  if (!rows.length) return null;
+  const vals = k => rows.map(r => r[k]).filter(v => v != null);
+  const mean = k => { const v = vals(k); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  let best = [], run = [];
+  for (const r of rows) { run = r.cloud_cover <= 35 ? [...run, r] : []; if (run.length > best.length) best = run; }
+  const clear = best.length >= 2 ? { from: Math.max(night.from, best[0].t), end: Math.min(night.end, best[best.length - 1].t + HOUR) } : null;
+  const cloud = mean('cloud_cover'), rain = Math.max(0, ...vals('precipitation_probability')), jet = mean('wind_speed_250hPa');
+  return { cloud, clear, rain, low: Math.min(...vals('temperature_2m')), wind: Math.max(...vals('wind_speed_10m')),
+    dew: rows.some(r => r.temperature_2m - r.dew_point_2m < 2.5), all: best.length === rows.length,
+    seeing: jet == null ? '' : jet < 45 ? 'Good' : jet < 90 ? 'Fair' : 'Poor',
+    verdict: cloud <= 20 && best.length === rows.length ? 'Clear' : cloud <= 45 ? 'Mostly clear' : clear ? 'Clear spells' : cloud <= 80 ? 'Mostly cloudy' : 'Cloudy' };
+}
+
+const KIND = { G: 'galaxy', GI: 'galaxy', 'GC+': 'galaxy', GCl: 'cluster', OCl: 'cluster', CN: 'nebula', PN: 'nebula', DN: 'nebula', RN: 'nebula', EN: 'nebula', SNR: 'nebula' };
+// Three objects with no image in the library that are well placed in the window: a mix of kinds, not next to each other.
+function pickTargets(at, night, win, moon) {
+  const times = []; for (let t = win.from; t <= win.end; t += 15 * 60e3) times.push(t);
+  const scored = [];
+  for (const o of OBJ) {
+    const top = 90 - Math.abs(at.lat - o.de);
+    if (!KIND[o.t] || byObj.has(o.id) || top < 25 || !('M' in o.cats || 'C' in o.cats || (o.n && o.s >= 5))) continue;
+    let peak = -90, when = 0, good = 0;
+    for (const t of times) { const a = altAt(o, t, at); if (a > peak) { peak = a; when = t; } if (a >= 30) good += 0.25; }
+    if (peak < 25) continue;
+    let s = ('M' in o.cats ? 30 : 'C' in o.cats ? 22 : 12) + Math.min(peak, 70) / 4 + Math.min(good, 5) * 2;
+    s += o.m ? Math.min(9, Math.max(0, (10 - o.m) * 1.5)) : 0;
+    s += !o.s || o.s < 3 ? -8 : o.s > 240 ? -6 : o.s >= 8 ? 4 : 0;
+    s -= Math.max(0, when - night.midnight - HOUR) / HOUR * 3;   // most people image before the small hours
+    const m = moonPos(when);
+    if (moon.lit > 0.25 && altAt(m, when, at) > 0) s -= (sepDeg(o, m) < 30 ? 14 : 0) + (KIND[o.t] === 'cluster' ? 3 : 12) * moon.lit;
+    scored.push({ o, s, peak, when });
+  }
+  scored.sort((a, b) => b.s - a.s);
+  const out = [], apart = c => out.every(p => sepDeg(p.o, c.o) > 3);
+  for (const c of scored) if (out.length < 3 && apart(c) && !out.some(p => KIND[p.o.t] === KIND[c.o.t])) out.push(c);
+  for (const c of scored) if (out.length < 3 && apart(c)) out.push(c);
+  return out.sort((a, b) => a.when - b.when);
+}
+
+let sky = null, skyRun = 0;     // { at, night, moon, wx, tz }
+async function loadTonight() {
+  const at = place(), night = darkHours(at, Date.now()), run = ++skyRun;
+  const f = await getForecast(at);
+  if (run !== skyRun) return;   // the place changed while this was loading
+  sky = { at, night, moon: night && moonTonight(at, night), wx: night && nightWeather(f, night), tz: f?.tz };
+  renderTonight();
+}
+function renderTonight() {
+  if (!sky || !OBJ.length) return;
+  const { at, night, moon, wx, tz } = sky;
+  const hm = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+  const where = `<p class="where">Tonight in <button type="button" id="btnPlace" aria-label="${esc(at.name)}, change location">${esc(at.name)}</button></p>`;
+  $('tonight').hidden = false;
+  if (!night) { $('tonight').innerHTML = `<div class="sky">${where}<b class="verdict">No darkness</b><span>The sun stays too close to the horizon.</span></div>`; $('btnPlace').onclick = placeDialog; return; }
+  const spell = !wx ? 'Targets below still work.' : wx.all ? 'All through the dark hours' : wx.clear ? `Best ${hm(wx.clear.from)} to ${hm(wx.clear.end)}` : 'No clear spell of 2 hours or more';
+  const moonTxt = moon.rises ? `rises ${hm(moon.rises)}` : moon.sets ? `sets ${hm(moon.sets)}` : moon.up ? 'up all night' : 'not up';
+  const facts = [
+    ...(wx ? [['Cloud', `${Math.round(wx.cloud)}%`], ['Rain risk', `${wx.rain}%`], ['Low', `${Math.round(wx.low)}°C${wx.dew ? ', dew likely' : ''}`.replace('-', '−')],
+      ['Wind', `${Math.round(wx.wind)} mph`], ...(wx.seeing ? [['Seeing (est.)', wx.seeing]] : [])] : []),
+    ['Moon', `${Math.round(moon.lit * 100)}%, ${moonTxt}`], [night.label, `${hm(night.start)} to ${hm(night.end)}`],
+  ];
+  const targets = pickTargets(at, night, wx?.clear || { from: night.from, end: night.end }, moon);
+  $('tonight').innerHTML = `
+    <div class="sky">${where}<b class="verdict">${wx ? wx.verdict : 'No forecast'}</b><span>${spell}</span></div>
+    <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    ${targets.length ? `<div class="targets"><p>Not imaged yet, well placed tonight</p><ul>${targets.map(({ o, peak, when }) =>
+      `<li><a href="#${esc(slug(o.id))}"><b>${esc(o.id)}</b> <span class="tn">${esc(o.n?.[0] || TYPES[o.t])}</span><small>${Math.round(peak)}° up at ${hm(when)}</small></a></li>`).join('')}</ul></div>` : ''}`;
+  $('btnPlace').onclick = placeDialog;
+}
+
+async function findPlace(q) {
+  const code = q.toUpperCase().replace(/\s+/g, ''), get = async u => { const r = await fetch(u); return r.ok ? r.json() : r.status === 404 ? {} : Promise.reject(new Error(r.status)); };
+  if (/^[A-Z]{1,2}\d[A-Z\d]?(\d[A-Z]{2})?$/.test(code)) {   // UK postcode, or just its first half
+    const full = /\d[A-Z]{2}$/.test(code) && code.length > 4;
+    const r = (await get(`https://api.postcodes.io/${full ? 'postcodes' : 'outcodes'}/${code}`)).result;
+    if (r) return { name: full ? code.slice(0, -3) : code, lat: r.latitude, lon: r.longitude };
+  }
+  const r = (await get(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=en`)).results?.[0];
+  return r && { name: [r.name, r.country_code === 'GB' ? '' : r.country].filter(Boolean).join(', '), lat: r.latitude, lon: r.longitude };
+}
+function placeDialog() {
+  $('dTitle').textContent = 'Where are you imaging from?';
+  $('dBody').innerHTML = `<label class="wide">Town or UK postcode<input id="dPlace" type="text" autocomplete="off"></label>
+    <p class="wide"><button type="button" id="dHere">Use this device's location</button></p><p class="wide" id="dMsg" role="status">Saved on this device. A rough position is sent to Open-Meteo for the forecast.</p>`;
+  $('dialog').hidden = false; $('dPlace').focus();
+  let open = true;
+  const close = () => { open = false; $('dialog').hidden = true; $('dForm').onsubmit = $('dCancel').onclick = null; };
+  const use = p => { if (!open) return; store.set('place', { name: p.name, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }); close(); loadTonight(); };
+  const say = t => { if (open) $('dMsg').textContent = t; };
+  $('dCancel').onclick = close;
+  $('dHere').onclick = () => {
+    if (!navigator.geolocation) return say('This browser cannot share a location. Type a town instead.');
+    say('Finding you…');
+    navigator.geolocation.getCurrentPosition(g => use({ name: 'your location', lat: g.coords.latitude, lon: g.coords.longitude }), () => say('No location was shared. Type a town instead.'), { timeout: 15000 });
+  };
+  $('dForm').onsubmit = async e => {
+    e.preventDefault(); const q = $('dPlace').value.trim(); if (!q) return say('Type a town or postcode first.');
+    say('Looking…');
+    try { const p = await findPlace(q); p ? use(p) : say(`Nothing found for “${q}”.`); } catch { say('The place search is not answering. Try again in a minute.'); }
+  };
 }
 
 // ---------- routing ----------
